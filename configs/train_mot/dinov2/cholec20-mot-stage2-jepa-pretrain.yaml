@@ -1,0 +1,77 @@
+# Stage 2 — GOT-JEPA teacher-student predictor pretraining.
+#
+# Goal: robust per-track filter predictor that produces the same ω̂
+# whether the current frame is clean or corrupted.
+#
+# Training only touches: student predictor + ProjNet + Expander.
+# Teacher predictor is FROZEN (initialised from Stage-1 checkpoint).
+
+meta:
+  stage: stage2_jepa
+  folder: outputs/mot/cholec20-stage2-jepa-pretrain
+  name: cholec20-mot-stage2-jepa-pretrain
+  seed: 42
+  dtype: bfloat16
+  # REQUIRED: the Stage-1 output checkpoint supplies the teacher.
+  load_checkpoint: outputs/mot/cholec20-stage1-supervised/best.pth.tar
+
+data:
+  dataset_type: MOTCholecDataset
+  datasets:
+    - data/cholectrack20
+  clip_length: 3
+  img_size: 392
+  batch_size: 4           # can be larger — only the predictor is trained
+  num_workers: 4
+  pin_memory: true
+
+model:
+  encoder_type: dinov2
+  model_name: dinov2_vitb14
+  encoder_dim: 768
+  neck_dim: 256
+  layer_indices: [-1]
+  encoder_checkpoint: checkpoints/cholec20/supervised_detr_reid_base384/latest.pth.tar
+  use_torch_hub: true
+
+predictor:
+  dim: 256
+  num_heads: 8
+  num_encoder_layers: 4
+  num_decoder_layers: 2
+  dim_feedforward: 1024
+  dropout: 0.1
+
+# DETR / ReID / tracker fields are ignored in Stage 2 but kept for config reuse.
+detr:
+  num_tools: 7
+  num_queries: 16
+reid:
+  embedding_dim: 256
+tracker:
+  birth_score: 0.6
+
+augmentation:
+  smoke_p: 0.4            # 2000 smoke instances in CholecTrack20
+  blood_p: 0.2
+  spec_p: 0.3
+  blur_p: 0.3
+  jitter_p: 0.5
+  cutout_p: 0.2
+
+losses:
+  jepa_inv_weight: 1.0    # α in Eq. 4 of GOT-JEPA
+  jepa_cov_weight: 0.5    # β in Eq. 4 of GOT-JEPA
+
+stage_flags:
+  use_geometry: false
+  use_occusolver: false
+
+optimization:
+  lr: 5.0e-4
+  weight_decay: 1.0e-2
+  epochs: 50
+  min_lr: 1.0e-6
+  warmup_epochs: 1
+  gradient_clip_norm: 1.0
+  log_freq: 20

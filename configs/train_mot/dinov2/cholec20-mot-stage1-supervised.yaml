@@ -1,0 +1,83 @@
+# Stage 1 — Supervised MOT scaffolding (per-track filter + track manager
+#            + Hungarian association) trained on CholecTrack20.
+#
+# Goal: real MOT output with HOTA > 35 as the sanity baseline.
+
+meta:
+  stage: stage1_supervised
+  folder: outputs/mot/cholec20-stage1-supervised
+  name: cholec20-mot-stage1-supervised
+  seed: 42
+  dtype: bfloat16
+
+data:
+  dataset_type: MOTCholecDataset
+  datasets:
+    - data/cholectrack20
+  clip_length: 3          # ref_0, ref_1, current
+  img_size: 392           # DINOv2 patch 14 → 28x28 feature grid
+  batch_size: 2
+  num_workers: 4
+  pin_memory: true
+
+model:
+  encoder_type: dinov2
+  model_name: dinov2_vitb14
+  encoder_dim: 768
+  neck_dim: 256
+  layer_indices: [-1]
+  encoder_checkpoint: checkpoints/cholec20/supervised_detr_reid_base384/latest.pth.tar
+  use_torch_hub: true
+
+predictor:
+  dim: 256                # per-track predictor working dimension
+  num_heads: 8
+  num_encoder_layers: 4
+  num_decoder_layers: 2
+  dim_feedforward: 1024
+  dropout: 0.1
+
+detr:
+  num_tools: 7
+  num_queries: 16
+  num_decoder_layers: 5
+  nheads: 8
+  dropout: 0.15
+  class_weight: 1.0
+  bbox_weight: 5.0        # Re-enabled (Stage 1 needs bbox regression)
+  giou_weight: 2.0
+  focal_alpha: 0.25
+  focal_gamma: 2.0
+
+reid:
+  embedding_dim: 256
+  supcon_weight: 1.0      # supervised contrastive ON for identity learning
+  supcon_temperature: 0.07
+  cross_consistency_weight: 0.0  # no phantom features in Stage 1
+  dropout: 0.15
+
+tracker:
+  birth_score: 0.6
+  min_hits: 3
+  max_age: 30
+  reentry_ttl: 300
+  cost_threshold: 0.7
+
+losses:
+  track_weight: 1.0       # λ_track
+  track_cls_weight: 1.0   # compound hinge weight
+  track_giou_weight: 2.0  # GIoU weight
+  reid_weight: 0.5        # λ_reid
+
+stage_flags:
+  use_geometry: false     # Stage 4 only
+  use_occusolver: false   # Stage 4 only
+
+optimization:
+  lr: 1.0e-4
+  weight_decay: 1.0e-2
+  epochs: 20
+  min_lr: 1.0e-6
+  warmup_epochs: 1
+  gradient_clip_norm: 1.0
+  log_freq: 10
